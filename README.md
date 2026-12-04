@@ -1,5 +1,325 @@
 # Secure File Exchange Platform
 
+## Secure Digital Document Vault — Final Project Documentation
+
+**Course:** Cryptography  
+**Professor:** Dra. Rocío Aldeco  
+**Team:** Team 03
+
+### Team members
+
+- Castro Delgado Daniela Beatriz
+- González Frías Ana Paula
+- Hernández Rubio Dana Valeria
+- Murillo Rodríguez Sarah Sofia
+- Roque Ruiz Bruno Ezequiel
+
+## 1. Project Description
+
+The Secure Digital Document Vault is a Python application designed to exchange files securely through untrusted networks or storage services. It combines authenticated encryption, public-key encryption, digital signatures and password-protected private key storage.
+
+The sender can encrypt a document for two or more distinct recipients. Each authorized recipient can recover the same document using their own private key. The recipient also verifies the sender's digital signature using a trusted public key. The application is an educational prototype, not a production-certified security product.
+
+## 2. System Architecture Summary
+
+The system runs locally on the sender's and recipients' computers. The `.vault` file can be transferred through an untrusted channel without transferring private keys or plaintext AES file keys.
+
+
+
+The original architecture diagram and trust boundaries are presented in the D1 section of the Development History below.
+
+
+| Module (inside `D2/`) | Responsibility |
+| --- | --- |
+| `main.py` | Interactive command-line interface |
+| `src/encryption.py` | File encryption and signing |
+| `src/decryption.py` | Signature verification and authenticated decryption |
+| `src/container.py` | Vault format, validation and canonicalization |
+| `src/key_management.py` | ECIES key generation and file-key protection |
+| `src/digital_signature.py` | Ed25519 signing and verification |
+| `src/secure_keystore.py` | Password-based private key encryption and validation |
+| `src/key_access.py` | Private key unlocking and purpose checks |
+| `src/key_registry.py` | Persistent lifecycle metadata |
+| `src/key_lifecycle.py` | Registration, rotation and revocation |
+| `src/key_backup.py` | Encrypted key backup and recovery |
+| `tests/` | Automated security and functional tests |
+
+## 3. Installation Instructions
+
+Python 3.13 is the recommended environment used during development. Git and pip are required.
+
+```bash
+git clone https://github.com/DanaCarmine/Crypto03-.git
+cd Crypto03-/D2
+python -m venv .venv
+```
+
+Activate the environment on Windows PowerShell:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+On Linux or macOS:
+
+```bash
+source .venv/bin/activate
+```
+
+Install dependencies and display available commands:
+
+```bash
+python -m pip install -r requirements.txt
+python main.py --help
+```
+
+Dependencies declared in `requirements.txt`:
+
+```text
+cryptography>=44.0.0,<51.0.0
+pytest
+eciespy
+filelock
+```
+
+Use a compatible cryptography build with Argon2id support. The dependency ranges are not a fully pinned reproducible environment.
+
+## 4. Usage Examples
+
+Run the commands from `D2/`. Each participant should use a separate working directory or repository copy so that their personal keys are not mixed with another participant's keys.
+
+### 4.1 Generate keys
+
+```bash
+python main.py generate-keys
+```
+
+Enter and confirm a non-empty password when prompted. The application generates two key pairs and creates:
+
+```text
+keys/encryption_key.json
+keys/signing_key.json
+public_keys/encryption_public.hex
+public_keys/signing_public.hex
+```
+
+The JSON files contain encrypted private keys. Only public keys should be shared. Existing private keystores are not overwritten.
+
+### 4.2 Export existing public keys
+
+```bash
+python main.py export-public-keys
+```
+
+Enter the keystore passwords when requested. This command derives and exports public keys from existing private keys without generating new key pairs.
+
+### 4.3 Encrypt and sign a document
+
+Collect the ECIES public keys of two distinct authorized recipients through a trusted exchange. For example, store them as `public_keys/bob_encryption.hex` and `public_keys/carol_encryption.hex` in the sender's working directory. Create a sample document at `files/document.txt`.
+
+```bash
+python main.py encrypt
+```
+
+Example interactive inputs:
+
+```text
+Enter file path: files/document.txt
+Enter number of recipients (minimum 2): 2
+Enter public key path for recipient 1: public_keys/bob_encryption.hex
+Enter public key path for recipient 2: public_keys/carol_encryption.hex
+Enter your signing public key path: public_keys/signing_public.hex
+Enter your signing keystore path: keys/signing_key.json
+Enter your keystore password: [sender's password]
+```
+
+The application creates `files/document.vault`. Transfer this file to the recipients and ensure they have an authentic copy of the sender's signing public key.
+
+### 4.4 Verify and decrypt a document
+
+In the recipient's working directory, place the received vault at `files/document.vault` and the trusted sender public key at `public_keys/alice_signing.hex`.
+
+```bash
+python main.py decrypt
+```
+
+Example interactive inputs:
+
+```text
+Enter encrypted file path: files/document.vault
+Enter output file path: files/document_recovered.txt
+Enter your encrypted private key path: keys/encryption_key.json
+Enter trusted signer public key path: public_keys/alice_signing.hex
+Enter your keystore password: [recipient's password]
+```
+
+A valid signature and successful authenticated decryption are required to recover the document. Use a new output filename. Unauthorized recipients, incorrect passwords and modified signed containers must be rejected.
+
+## 5. Security Assumptions
+
+- Sender and recipient endpoints are trusted while cryptographic operations are performed.
+- Public keys are exchanged and verified through a trusted process; the application does not establish real-world identity by itself.
+- Private keys and passwords remain under the control of their owners.
+- Users select strong passwords and maintain protected backups.
+- The operating system provides secure randomness and appropriate local access controls.
+- Cryptographic libraries and the Python environment are trusted and maintained.
+- Intermediate storage and communication channels are not trusted.
+
+## 6. Security Documentation
+
+### 6.1 Threat Model Summary
+
+The main assets are original documents, AES file keys, ECIES and Ed25519 private keys, and the authenticity and integrity of exchanged information. An attacker may observe, copy, modify, replace or replay vault files, steal encrypted keystores or attempt unauthorized decryption.
+
+| Threat | Protection or remaining risk |
+| --- | --- |
+| Unauthorized reading of a vault | AES-256-GCM and recipient-specific ECIES key protection |
+| Modification of ciphertext or authenticated metadata | AES-GCM authentication and Ed25519 signature verification |
+| Sender impersonation | Ed25519 verification with a trusted sender public key |
+| Theft of encrypted private keys | Argon2id password derivation and AES-256-GCM |
+| Public key substitution | Requires trusted public key distribution outside the application |
+| Replay of a valid vault | Not automatically prevented |
+| Endpoint compromise or deletion of files | Outside the protection provided by the cryptographic container |
+
+### 6.2 Cryptographic Design Decisions
+
+| Mechanism | Configuration and reason |
+| --- | --- |
+| AES-256-GCM | 32-byte file key, random 12-byte nonce and 16-byte authentication tag. Provides confidentiality and integrity in a single AEAD operation. |
+| ECIES | secp256k1 through `eciespy`; separately protects the file key for each recipient. Private keys are 32 bytes and compressed public keys are 33 bytes. |
+| Ed25519 | 32-byte raw private/public keys and 64-byte signatures. Provides sender authentication relative to a trusted public key. |
+| SHA-256 | Public key fingerprints represented by 64 hexadecimal characters; also used to detect concurrent registry modifications. |
+| Argon2id | Memory-hard password-based key derivation for encrypted private key storage. |
+
+A fresh AES file key is generated for each encryption operation. The system uses authenticated encryption instead of combining unauthenticated encryption with an ordinary hash. AES-GCM was selected for its established library support and potential hardware acceleration. Nonce reuse with the same AES key must be avoided.
+
+The signature covers the encrypted package, including recipient information and metadata. The signed decryption workflow verifies the signature before ECIES file-key recovery and AES-GCM document decryption. The CLI may unlock the recipient's local keystore before invoking that workflow.
+
+### 6.3 Vault Format
+
+The final signed container uses version `5.0` and contains six top-level fields:
+
+| Field | Description |
+| --- | --- |
+| `metadata` | Document information, algorithm identifiers, version and creation timestamp |
+| `recipients` | Recipient fingerprints and individually encrypted AES file keys |
+| `nonce` | 12-byte AES-GCM nonce encoded in hexadecimal |
+| `ciphertext` | Encrypted document and appended authentication tag, encoded in hexadecimal |
+| `signer_id` | SHA-256 fingerprint of the signing public key |
+| `signature` | Ed25519 signature encoded as 128 lowercase hexadecimal characters |
+
+Metadata is authenticated but not encrypted. AAD is reconstructed during processing rather than stored as a separate field. Legacy version `3.0` containers are supported by the container parser and historical legacy functions, but the final signed workflow requires signatures.
+
+### 6.4 Canonicalization Strategy
+
+The `canonical_json()` function in `src/container.py` creates deterministic UTF-8 bytes:
+
+```python
+return json.dumps(
+    data,
+    sort_keys=True,
+    separators=(",", ":"),
+    ensure_ascii=False
+).encode("utf-8")
+```
+
+Object keys are sorted, unnecessary whitespace is removed and Unicode characters are preserved. Array order is preserved, so changing recipient order changes the authenticated representation.
+
+- Vault AAD (`build_aad`): `metadata` and `recipients`.
+- Signature payload (`build_signature_payload`): `metadata`, `recipients`, `nonce`, `ciphertext` and `signer_id`. The signature itself is excluded.
+- Keystore AAD (`src/secure_keystore.py`): the same serialization rules authenticate `version`, `key_id`, `algorithm`, `purpose`, `kdf`, `encryption`, `salt` and `nonce`. The ciphertext is authenticated directly by AES-GCM.
+
+Signing and verification use the same byte representation. Canonicalization is not encryption and does not independently authenticate data. This is a project-specific deterministic JSON format, not a claim of RFC 8785 compliance.
+
+### 6.5 Key Management Strategy
+
+The application separates ECIES decryption keys from Ed25519 signing keys. Private keys are encrypted at rest using AES-256-GCM with a password-derived key. Each new keystore uses a random salt and nonce.
+
+| Argon2id / keystore parameter | Default |
+| --- | --- |
+| Memory cost | 65,536 KiB (64 MiB) |
+| Iterations | 3 |
+| Parallelism | 4 lanes |
+| Derived key | 32 bytes |
+| Salt | 16 bytes |
+| AES-GCM nonce | 12 bytes |
+
+The loader validates the keystore structure, algorithm/purpose combinations, Base64 encoding, private key material and KDF parameter ranges. Memory cost is limited to 65,536–262,144 KiB, iterations to 1–10 and parallelism to 1–8 lanes. These bounds limit excessive KDF resource requests.
+
+Passwords are requested using `getpass`. The access module checks algorithm and purpose and can check an expected key identifier. Private keys are unlocked when needed; secure memory erasure is not guaranteed in Python.
+
+The lifecycle module supports three states:
+
+| State | Meaning |
+| --- | --- |
+| `ACTIVE` | Registered for current use |
+| `RETIRED` | Replaced during rotation |
+| `REVOKED` | Marked as revoked in lifecycle metadata |
+
+`KeyLifecycleManager` can use an in-memory registry or a persistent `KeyRegistry`. The persistent registry stores metadata, not private keys. It validates timestamps, replacement references and circular references. It uses file locking, temporary files, `fsync`, atomic replacement and SHA-256 comparisons to detect conflicting updates. The hash is not a cryptographic authentication mechanism for the registry.
+
+Encrypted ECIES key rotation creates a new key pair and encrypted keystore before retiring the previous key. If the lifecycle update fails, the implementation attempts to remove the newly created keystore and restore the previous metadata. The backup module supports encrypted key backup and password-validated recovery. Rotation does not automatically re-encrypt old documents.
+
+Lifecycle management is available through Python modules, but the current CLI does not automatically consult the registry or enforce revocation during encryption or decryption.
+
+### 6.6 Security Audit Findings
+
+The following findings summarize internal source review and project testing. They are not an independent penetration test or external security certification.
+
+| Finding | Status / mitigation |
+| --- | --- |
+| Unauthorized recipient access | Rejected in the final demonstration |
+| Modified signed vault | Rejected by signature verification in the final demonstration |
+| Incorrect keystore password | Rejected in the final demonstration |
+| Invalid container structure, nonce or signature format | Explicit validation in the container module |
+| Duplicate recipients | Rejected by CLI and container validation |
+| Existing vault or private keystore overwrite | Exclusive file creation prevents replacement |
+| Concurrent registry writes | File lock, content hash comparison and atomic replacement |
+| Automatic revocation enforcement | Not implemented in the final CLI; integrate registry checks in future work |
+| Registry authenticity and rollback | Not provided by an ordinary SHA-256 file hash; consider authenticated metadata and rollback protection |
+| Duplicate JSON object keys | Explicit duplicate-key rejection is absent from the reviewed parsers; evaluate stricter parsing |
+| Password strength and memory protection | Non-empty passwords are required, but strength policy and guaranteed memory erasure are not implemented |
+
+## 7. Known Limitations
+
+- The system requires at least two distinct recipients for file encryption.
+- Public key distribution and identity verification are manual; there is no PKI or certificate validation infrastructure.
+- Metadata and recipient fingerprints remain visible in the vault.
+- Valid old containers may be replayed; timestamps do not establish freshness by themselves.
+- Revocation does not remove access to documents already obtained by a recipient, and registry states are not automatically enforced by the CLI.
+- The registry is not authenticated against malicious local modifications or rollback.
+- Weak passwords remain vulnerable to offline guessing despite Argon2id.
+- There is no guaranteed secure memory erasure, hardware-backed key storage or protection against a compromised endpoint.
+- Backup recovery requires the correct password and an available valid backup.
+- The application is a local CLI prototype, not a network service or production key management system.
+
+## 8. Testing and Final Demonstration
+
+Run the automated suite from `D2/`:
+
+```bash
+python -m pytest tests/ -q
+```
+
+**Final team-reported result: 224 tests passed.** This is the reported result of the final local run, not a claim of 100% code coverage or absence of vulnerabilities.
+
+The final demonstration included successful encryption for multiple recipients, recovery by an authorized recipient with matching original and recovered SHA-256 hashes, rejection of an unauthorized recipient, rejection of a modified signed container, and rejection of an incorrect keystore password. The rejected demonstration cases did not create a recovered output file.
+
+## 9. References
+
+- NIST SP 800-38D: https://doi.org/10.6028/NIST.SP.800-38D
+- NIST SP 800-57 Part 1 Revision 5: https://doi.org/10.6028/NIST.SP.800-57pt1r5
+- RFC 9106 — Argon2: https://doi.org/10.17487/RFC9106
+- Python cryptography documentation: https://cryptography.io/en/latest/
+
+---
+
+## 10. Development History — Original Deliverables
+
+The following sections preserve the original project documentation from earlier development stages. Their test counts, interfaces, design assumptions and limitations describe those historical stages. Sections 1–9 above describe the final implementation and take precedence where historical information differs.
+
+# Secure File Exchange Platform
+
 ## Secure Digital Document Vault
 
 ### D1 — Understand Security
@@ -11,11 +331,15 @@
 *Team:* Team 03  
 
 *Team members:*
-- Castro Delgado Daniela Beatriz - 319039414
-- González Frías Ana Paula - 319285099 
-- Hernández Rubio Dana Valeria - 317345153
-- Murillo Rodríguez Sarah Sofia - 422130448
-- Roque Ruiz Bruno Ezequiel - 318276588
+- Castro Delgado Daniela Beatriz
+
+- González Frías Ana Paula
+
+- Hernández Rubio Dana Valeria
+
+- Murillo Rodríguez Sarah Sofia
+
+- Roque Ruiz Bruno Ezequiel
 
 *Date:* 26/09/2026
 
